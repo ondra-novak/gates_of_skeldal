@@ -1090,9 +1090,6 @@ int init_skeldal_thread(va_list args) {
     show_loading_picture("LOADING.HI");
 
     install_gui();
-    if (is_joystick_enabled()) {
-      show_joystick_info();
-    }
 
 
 
@@ -1117,8 +1114,10 @@ int init_skeldal_thread(va_list args) {
     if ((verr=init_mysky())!=0)
        {
 
-       puts(texty[174-verr]);
-       SEND_LOG("(ERROR) %s (%d)",texty[174-verr],verr);
+       //texty is not loaded yet at this point (language DDL is attached later)
+       const char *msg = texty ? texty[174-verr] : "Mouse initialization failed";
+       puts(msg);
+       SEND_LOG("(ERROR) %s (%d)",msg,verr);
 
        exit(0);
        }
@@ -1835,6 +1834,10 @@ int skeldal_entry_point_thread(va_list args) {
 
     initialize_from_adv_ini();
     cti_texty();
+    if (is_joystick_enabled()) {
+      //the prompt uses texty[0], which exists only after the language DDL is attached
+      show_joystick_info();
+    }
     load_items();
     load_enemy_templates();
     load_shops();
