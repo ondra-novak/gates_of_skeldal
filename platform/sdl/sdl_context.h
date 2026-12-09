@@ -246,6 +246,7 @@ protected:
     JoystickConfig _jcontrol_map;
     bool _jcontrol_mod_key = false;
     bool _jcontrol_used = false;
+    SDL_TimerID _jcontrol_timer = 0;
 
     std::unique_ptr<SDL_Window, SDL_Deleter> _window;
     std::unique_ptr<SDL_Renderer, SDL_Deleter> _renderer;

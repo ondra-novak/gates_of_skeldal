@@ -55,14 +55,27 @@ struct SDL_INIT_Context {
             SDL_Log("Unable to initialize SDL: %s", SDL_GetError());
             exit(1);
         }
-        if (SDL_NumJoysticks() > 0) {
-            if (SDL_IsGameController(0)) {
-                controller = SDL_JoystickOpen(0);
-                SDL_JoystickEventState(SDL_ENABLE);
-            }
+        for (int i = 0; i < SDL_NumJoysticks() && !controller; ++i) {
+            open_controller(i);
         }
 
         inited = true;
+    }
+
+    //opens the game controller at the given device index unless one is already open
+    //(called at startup and on SDL_JOYDEVICEADDED, so controllers connected later work too)
+    void open_controller(int device_index) {
+        if (controller || !SDL_IsGameController(device_index)) return;
+        controller = SDL_JoystickOpen(device_index);
+        if (controller) SDL_JoystickEventState(SDL_ENABLE);
+    }
+
+    //closes the controller if the removed instance is the one in use; returns true in that case
+    bool close_controller(SDL_JoystickID instance_id) {
+        if (!controller || SDL_JoystickInstanceID(controller) != instance_id) return false;
+        SDL_JoystickClose(controller);
+        controller = nullptr;
+        return true;
     }
     ~SDL_INIT_Context() {
         if (controller) SDL_JoystickClose(controller);
@@ -561,6 +574,7 @@ static int axis_dynamic(int c) {
 }
 
 void SDLContext::joystick_handle() {
+    if (!init_context.controller) return; //controller was unplugged
 
     int a1 = SDL_JoystickGetAxis(init_context.controller, _jcontrol_map.swap_axis?2:0);
     int a2 = SDL_JoystickGetAxis(init_context.controller, _jcontrol_map.swap_axis?3:1);
@@ -629,7 +643,7 @@ bool SDLContext::is_joystick_used() const {
 void SDLContext::generate_j_event(int button, char up) {
     if (_jcontrol_map.enabled && button >= 0 && button < static_cast<int>(sizeof(_jcontrol_map.buttons)/sizeof(JoystickButton))) {
         if (!_jcontrol_used) {
-            SDL_AddTimer(25,[](Uint32 tm, void *ptr){
+            _jcontrol_timer = SDL_AddTimer(25,[](Uint32 tm, void *ptr){
                 SDLContext *me = reinterpret_cast<SDLContext *>(ptr);
                 me->joystick_handle();
                 return tm;
@@ -786,6 +800,17 @@ void SDLContext::event_loop(std::stop_token stp) {
             generate_j_event(e.jbutton.button, 0);
         } else if (e.type == SDL_JOYBUTTONUP) {
             generate_j_event(e.jbutton.button, 1);
+        } else if (e.type == SDL_JOYDEVICEADDED) {
+            //hot-plug: also covers Steam Input's virtual controller, which appears after the game started
+            init_context.open_controller(e.jdevice.which);
+        } else if (e.type == SDL_JOYDEVICEREMOVED) {
+            if (init_context.close_controller(e.jdevice.which)) {
+                if (_jcontrol_timer) {
+                    SDL_RemoveTimer(_jcontrol_timer);
+                    _jcontrol_timer = 0;
+                }
+                _jcontrol_used = false; //back to keyboard and mouse until a controller is used again
+            }
         }
 
         if (kbdevent != SDL_Scancode{}) {
