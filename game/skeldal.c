@@ -992,36 +992,6 @@ void init_DDL_manager() {
 
 }
 
-void show_joystick_info(void) {
-
-
-  curcolor = 0;
-  set_font(H_FBOLD, RGB888(255,255,255));
-  const char *prompt = texty[0];
-  char *buff = (char *)alloca(strlen(prompt)+10);
-  int xs = 0;
-  int ys = 0;
-  zalamovani(prompt,buff,560, &xs, &ys);
-  int y = 100;
-  while (*buff) {
-    set_aligned_position(320,y,1,1,buff);
-    outtext(buff);
-    buff += strlen(buff)+1;
-    y = y + 20;
-  }
-
-  showview(0,0,0,0);
-  for (int i = 0; i < 100; ++i) {
-    sleep_ms(100);
-    if (is_joystick_used()) break;
-    if (_bios_keybrd(_KEYBRD_READY)) {
-      _bios_keybrd(_KEYBRD_READ);
-      break;
-    }
-  }
-
-}
-
 void show_loading_picture(char *filename)
   {
   const void *p;
@@ -1834,10 +1804,6 @@ int skeldal_entry_point_thread(va_list args) {
 
     initialize_from_adv_ini();
     cti_texty();
-    if (is_joystick_enabled()) {
-      //the prompt uses texty[0], which exists only after the language DDL is attached
-      show_joystick_info();
-    }
     load_items();
     load_enemy_templates();
     load_shops();
