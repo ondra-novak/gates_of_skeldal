@@ -64,10 +64,11 @@ struct SDL_INIT_Context {
 
     //opens the game controller at the given device index unless one is already open
     //(called at startup and on SDL_JOYDEVICEADDED, so controllers connected later work too)
-    void open_controller(int device_index) {
-        if (controller || !SDL_IsGameController(device_index)) return;
+    bool open_controller(int device_index) {
+        if (controller || !SDL_IsGameController(device_index)) return false;
         controller = SDL_JoystickOpen(device_index);
         if (controller) SDL_JoystickEventState(SDL_ENABLE);
+        return controller != nullptr;
     }
 
     //closes the controller if the removed instance is the one in use; returns true in that case
@@ -631,6 +632,27 @@ void SDLContext::joystick_handle() {
 
 void SDLContext::configure_controller(const JoystickConfig &cfg) {
     _jcontrol_map = cfg;
+    if (init_context.controller) controller_attached(); //controller connected before the game started
+}
+
+//a connected controller works immediately (sticks are polled by a timer), no button press needed;
+//keyboard and mouse keep working alongside it
+void SDLContext::controller_attached() {
+    if (!_jcontrol_map.enabled || _jcontrol_timer) return;
+    _jcontrol_timer = SDL_AddTimer(25,[](Uint32 tm, void *ptr){
+        SDLContext *me = reinterpret_cast<SDLContext *>(ptr);
+        me->joystick_handle();
+        return tm;
+    }, this);
+    _jcontrol_used = true;
+}
+
+void SDLContext::controller_detached() {
+    if (_jcontrol_timer) {
+        SDL_RemoveTimer(_jcontrol_timer);
+        _jcontrol_timer = 0;
+    }
+    _jcontrol_used = false;
 }
 bool SDLContext::is_joystick_used() const {
     return _jcontrol_used;
@@ -642,14 +664,6 @@ bool SDLContext::is_joystick_used() const {
 
 void SDLContext::generate_j_event(int button, char up) {
     if (_jcontrol_map.enabled && button >= 0 && button < static_cast<int>(sizeof(_jcontrol_map.buttons)/sizeof(JoystickButton))) {
-        if (!_jcontrol_used) {
-            _jcontrol_timer = SDL_AddTimer(25,[](Uint32 tm, void *ptr){
-                SDLContext *me = reinterpret_cast<SDLContext *>(ptr);
-                me->joystick_handle();
-                return tm;
-            }, this);
-            _jcontrol_used = true;
-        }
         JoystickButton b = _jcontrol_mod_key?_jcontrol_map.buttons_mod[button]:_jcontrol_map.buttons[button];
         SDL_Scancode cd = {};
         switch (b) {
@@ -802,15 +816,9 @@ void SDLContext::event_loop(std::stop_token stp) {
             generate_j_event(e.jbutton.button, 1);
         } else if (e.type == SDL_JOYDEVICEADDED) {
             //hot-plug: also covers Steam Input's virtual controller, which appears after the game started
-            init_context.open_controller(e.jdevice.which);
+            if (init_context.open_controller(e.jdevice.which)) controller_attached();
         } else if (e.type == SDL_JOYDEVICEREMOVED) {
-            if (init_context.close_controller(e.jdevice.which)) {
-                if (_jcontrol_timer) {
-                    SDL_RemoveTimer(_jcontrol_timer);
-                    _jcontrol_timer = 0;
-                }
-                _jcontrol_used = false; //back to keyboard and mouse until a controller is used again
-            }
+            if (init_context.close_controller(e.jdevice.which)) controller_detached(); //keyboard and mouse keep working
         }
 
         if (kbdevent != SDL_Scancode{}) {

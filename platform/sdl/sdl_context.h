@@ -332,6 +332,8 @@ protected:
 
     void joystick_handle();
     void generate_j_event(int button, char up);
+    void controller_attached();
+    void controller_detached();
     static int adjust_deadzone(int v, short deadzone);
 
     void update_texture_with_conversion(SDL_Texture * texture,
