@@ -2,6 +2,7 @@
 #include "../getopt.h"
 #include "../platform.h"
 #include "../error.h"
+#include <SDL_messagebox.h>
 #include <iostream>
 
 void show_help(const char *arg0) {
@@ -22,6 +23,15 @@ void show_help(const char *arg0) {
            "-c <host:port>  connect to host:port for remote control (mapedit)\n"
            "-h              this help\n");
     exit(1);
+}
+
+// Error is always printed to stderr. A GUI dialog is shown too, because the
+// game is usually started from a launcher/desktop where stderr is not visible.
+// SDL message box works on X11 and Wayland without external tools and does
+// not need SDL_Init; when no display is available it just fails silently.
+static void show_error(const char *txt) {
+    std::cerr << "ERROR: " << txt << std::endl;
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gates of Skeldal - ERROR", txt, NULL);
 }
 
 void show_help_short() {
@@ -49,13 +59,16 @@ int main(int argc, char **argv) {
 
     cfg.short_help = show_help_short;
     cfg.show_error = [](const char *txt) {
-        std::cerr << "ERROR: " << txt << std::endl;
+        show_error(txt);
         abort();
     };
     try {
         return skeldal_entry_point(&cfg);
     } catch (const std::exception &e) {
-        std::cerr << "ERROR: " << exception_to_string(e) << std::endl;
+        show_error(exception_to_string(e).c_str());
+        return 1;
+    } catch (...) {
+        show_error("Unknown error or crash");
         return 1;
     }
 

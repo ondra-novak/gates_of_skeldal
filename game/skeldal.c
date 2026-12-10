@@ -822,6 +822,7 @@ static void load_enemy_templates() {
 
 void done_skeldal(void)
   {
+  achievements_shutdown();
 
   clean_enemies();
 
@@ -1118,6 +1119,7 @@ int init_skeldal(const INI_CONFIG *cfg, int (*game_thread)(va_list), ...)
   init_events();
 
   initialize_steam_client();
+  achievements_init();
 
   va_list args;
   va_start(args,game_thread);
