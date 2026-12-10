@@ -975,26 +975,168 @@ char exit_kniha(int id,int xa,int ya, int xr, int yr)
 
 int selected_page;
 
+//--------------------------------------------------------------------------
+// Tabs of the book: red book = diary, blue book = manual.
+// Graphics are loose files in the folder of the manual (see kniha.c).
+// The selected book is drawn bigger and its shadow is more distant.
+//--------------------------------------------------------------------------
+
+#define BOOK_TABS 2
+#define BOOK_TAB_Y 3            //top of the big (selected) icon
+#define BOOK_TAB_SMALL_DX 1     //position of the small icon inside of the big one
+#define BOOK_TAB_SMALL_DY 1
+#define BOOK_TAB_SHADOW_DX -1   //shadow of the small icon
+#define BOOK_TAB_SHADOW_DY 2
+#define BOOK_TAB_SHADOW_SEL_DX -3   //shadow of the selected icon
+#define BOOK_TAB_SHADOW_SEL_DY 3
+
+static const int book_tab_x[BOOK_TABS]={50,77};     //left of the big icon
+static const int book_tab_doc[BOOK_TABS]={BOOK_DOC_DIARY,BOOK_DOC_MANUAL};
+
+enum {BTG_RED,BTG_BLUE,BTG_RED_SMALL,BTG_BLUE_SMALL,BTG_SHADOW,BTG_SHADOW_SMALL,BTG_COUNT};
+static const char *book_tab_files[BTG_COUNT]=
+  {"bk_red.pcx","bk_blue.pcx","bk_reds.pcx","bk_blues.pcx","bk_shd.pcx","bk_shds.pcx"};
+static char *book_tab_gfx[BTG_COUNT];
+static int book_tab_state=0;    //0 - not loaded, 1 - ready, -1 - not available
+
+static int manual_page=1;       //page of the manual (cur_page is page of the diary)
+
+static char *load_book_tab_pcx(const char *name,int type)
+  {
+  int32_t sz=0;
+  char *data;
+  char *out=NULL;
+
+  data=(char *)book_manual_file(name,&sz);
+  if (data==NULL) return NULL;
+  if (sz>=128+768 && is_pcx((const unsigned char *)data,sz))
+     {
+     if (load_pcx(data,sz,type,&out)<0) out=NULL;
+     }
+  free(data);
+  return out;
+  }
+
+///returns nonzero when the book has tabs (manual and graphics of the tabs are available)
+static char book_tabs_available(void)
+  {
+  int i;
+
+  if (book_tab_state==0)
+     {
+     book_tab_state=1;
+     for (i=0;i<BTG_COUNT;i++)
+        {
+        book_tab_gfx[i]=load_book_tab_pcx(book_tab_files[i],A_8BIT);
+        if (book_tab_gfx[i]==NULL) book_tab_state=-1;
+        }
+     }
+  return book_tab_state>0 && book_has_manual();
+  }
+
+///darkens the screen by a picture of a shadow
+/** The picture is a greyscale map of darkness: white - no shadow, black - full
+ * darkness. Color 0 of the palette is transparent as in other pictures. Only
+ * colors are used, not their order in the palette, so the picture can be
+ * created by any tool. */
+static void put_book_shadow(int x,int y,const char *pic)
+  {
+  const word *hdr=(const word *)pic;
+  const word *pal=hdr+3;
+  const uint8_t *map=(const uint8_t *)(pal+256);
+  int xs=hdr[0];
+  int ys=hdr[1];
+  int32_t pitch=GetScreenPitch();
+  int xx,yy;
+
+  for (yy=0;yy<ys;yy++)
+     {
+     word *line;
+     if (y+yy<0 || y+yy>=480) continue;
+     line=GetScreenAdr()+pitch*(y+yy);
+     for (xx=0;xx<xs;xx++)
+        {
+        int idx=map[yy*xs+xx];
+        int k;
+        word c;
+        if (idx==0 || x+xx<0 || x+xx>=640) continue;
+        k=(((pal[idx]>>5) & 0x1F)*256+15)/31;    //brightness of the map 0..256
+        if (k>=256) continue;
+        c=line[x+xx];
+        line[x+xx]=(word)((c & 0x8000)
+                 | (((((c>>10) & 0x1F)*k)>>8)<<10)
+                 | (((((c>>5) & 0x1F)*k)>>8)<<5)
+                 | (((c & 0x1F)*k)>>8));
+        }
+     }
+  }
+
+static void draw_book_tabs(void)
+  {
+  int i;
+  int doc=book_current_document();
+
+  if (!book_tabs_available()) return;
+  for (i=0;i<BOOK_TABS;i++)
+     {
+     int x=book_tab_x[i];
+     if (book_tab_doc[i]==doc)
+        put_book_shadow(x+BOOK_TAB_SHADOW_SEL_DX,BOOK_TAB_Y+BOOK_TAB_SHADOW_SEL_DY,book_tab_gfx[BTG_SHADOW]);
+     else
+        put_book_shadow(x+BOOK_TAB_SMALL_DX+BOOK_TAB_SHADOW_DX,BOOK_TAB_Y+BOOK_TAB_SMALL_DY+BOOK_TAB_SHADOW_DY,book_tab_gfx[BTG_SHADOW_SMALL]);
+     }
+  for (i=0;i<BOOK_TABS;i++)
+     {
+     int x=book_tab_x[i];
+     if (book_tab_doc[i]==doc)
+        put_picture(x,BOOK_TAB_Y,book_tab_gfx[BTG_RED+i]);
+     else
+        put_picture(x+BOOK_TAB_SMALL_DX,BOOK_TAB_Y+BOOK_TAB_SMALL_DY,book_tab_gfx[BTG_RED_SMALL+i]);
+     }
+  }
+
+///page of the document shown in the book
+static int *book_page(void)
+  {
+  return book_current_document()==BOOK_DOC_MANUAL?&manual_page:&cur_page;
+  }
 
 char page_change(int id,int xa,int ya,int xr,int yr)
   {
   int oldp;
+  int *page=book_page();
   xa,ya,xr,yr;
 
-  oldp=cur_page;
-  xa=count_pages();
+  oldp=*page;
+  xa=book_count_pages();
   xa=((xa-1) & ~1)+1;
-  cur_page+=id;
-  if (cur_page<1) cur_page=1;
-  if (cur_page>xa) cur_page=xa;
-  if (cur_page!=oldp) play_sample_at_channel(H_SND_KNIHA,1,100);
+  *page+=id;
+  if (*page<1) *page=1;
+  if (*page>xa) *page=xa;
+  if (*page!=oldp) play_sample_at_channel(H_SND_KNIHA,1,100);
   wire_kniha();
   return 1;
   }
 
-#define CLK_KNIHA 3
+///click on a tab of the book, id is index of the tab
+static char book_tab_click(int id,int xa,int ya,int xr,int yr)
+  {
+  xa,ya,xr,yr;
+  if (!book_tabs_available()) return 0;
+  if (book_tab_doc[id]!=book_current_document())
+     {
+     book_select_document(book_tab_doc[id]);
+     play_sample_at_channel(H_SND_KNIHA,1,100);
+     wire_kniha();
+     }
+  return 1;
+  }
+
+#define CLK_KNIHA 5
 T_CLK_MAP clk_kniha[]=
   {
+  {0,46,0,74,34,book_tab_click,2,-1},
+  {1,75,0,101,34,book_tab_click,2,-1},
   {2,320,0,639,479,page_change,2,-1},
   {-2,0,0,319,479,page_change,2,-1},
   {-1,0,0,639,479,exit_kniha,8,-1},
@@ -1008,6 +1150,9 @@ static void kniha_keyboard_proc(EVENT_MSG *msg, void **_) {
             case 1: exit_kniha(1, 0, 0, 0, 0);break;
             case 0x4d: page_change(2, 0, 0, 0, 0);break;
             case 0x4b: page_change(-2, 0, 0, 0, 0);break;
+            case 0x0f: //TAB - switch between the diary and the manual
+                book_tab_click(book_current_document()==BOOK_DOC_MANUAL?0:1, 0, 0, 0, 0);
+                break;
             default:break;
         }
     }
@@ -1028,19 +1173,21 @@ void wire_kniha(void)
   {
     return;
   }
-  xa=count_pages();
+  int *page=book_page();
+  xa=book_count_pages();
   xa=((xa-1) & ~1)+1;
-  if (cur_page<1) cur_page=1;
-  if (cur_page>xa) cur_page=xa;
+  if (*page<1) *page=1;
+  if (*page>xa) *page=xa;
   mute_all_tracks(0);
   unwire_proc();
   schovej_mysku();
   put_picture(0,0,ablock(H_KNIHA));
+  draw_book_tabs();
   change_click_map(clk_kniha,CLK_KNIHA);
   send_message(E_ADD,E_KEYBOARD, kniha_keyboard_proc);
   unwire_proc=unwire_kniha;
   set_font(H_FONT6,AUTOMAP_FONT_COLOR);
-  write_book(cur_page);
+  write_book(*page);
   ukaz_mysku();
   showview(0,0,0,0);
   hold_timer(TM_FAST_TIMER,1);

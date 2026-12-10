@@ -187,6 +187,7 @@ char go_book(int id,int xa,int ya,int xr,int yr)
   if (cur_mode==MD_ANOTHER_MAP) unwire_proc(),wire_proc();
   spell_cast=0;
   pick_set_cursor();
+  book_select_document(BOOK_DOC_DIARY);
   wire_kniha();
   return 1;
   }

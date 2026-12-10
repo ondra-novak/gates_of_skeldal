@@ -1686,6 +1686,7 @@ const char *configure_pathtable(const INI_CONFIG *cfg) {
     gpathtable[SR_SAVES] = ini_get_string(paths, "savegame", get_default_savegame_directory());
     gpathtable[SR_DATA]= ini_get_string(paths, "data", "./");
     gpathtable[SR_LANG]= ini_get_string(paths, "lang", "./lang");
+    gpathtable[SR_MANUAL]= strdup(build_pathname(2, gpathtable[SR_DATA], "manual"));
     const char *defmap = ini_get_string(paths, "default_map", NULL);
     if (defmap) {
         strcopy_n(default_map, defmap, sizeof(default_map));
@@ -1798,6 +1799,7 @@ int skeldal_entry_point_thread(va_list args) {
         if (launchinfo->lang) {
             char *name = concat2(launchinfo->lang,".DDL");
             add_patch_file(name);
+            book_set_manual_language(launchinfo->lang);
         }
         if (launchinfo->ddl) {
             add_patch_file(launchinfo->ddl);
