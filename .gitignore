@@ -6,6 +6,7 @@ _UpgradeReport_Files
 /Bin
 /Debug
 /build
+/build-portable
 /.cproject
 /.project
 /.settings
@@ -13,3 +14,6 @@ _UpgradeReport_Files
 /skeldal.local.ini
 /.cache
 /MAPS_old
+/gog_credentials.cmake
+/external/galaxy/*
+!/external/galaxy/get_sdk.md

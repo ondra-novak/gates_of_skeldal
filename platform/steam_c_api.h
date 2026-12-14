@@ -3,6 +3,7 @@
 
 #include "SDL_stdinc.h"
 #include <stdint.h>
+#include "achievements.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -12,19 +13,10 @@ extern "C" {
 void initialize_steam_client();
 void shutdown_steam_client();
 
-/// Set an achievement by its API name (if Steam available, otherwise ignored)
-/**
- * @param id The API name of the achievement to set.
- * @return 0 on success, -1 steam is not running (for diagnostic only)
- */
-int8_t set_achievement(const char* id);
-
-// Clear an achievement by its API name (if Steam available, otherwise ignored)
-/**
- * @param id The API name of the achievement to set.
- * @return 0 on success, -1 steam is not running (for diagnostic only)
- */
-int8_t clear_achievement(const char* id);
+/* Achievements (set_achievement, clear_achievement, ...) are declared in
+ * achievements.h - they are backend neutral (steam | galaxy | none).
+ * This header only adds the Steam specific services (client, workshop);
+ * in a build without Steam these are no-op stubs. */
 
 /// returns whether steam is available
 /**

@@ -359,6 +359,7 @@ typedef enum skeldal_folders_tag {
     SR_SAVES,
     SR_WORK,
     SR_LANG,
+    SR_MANUAL, /* in-game manual: text, pictures and tabs of the book */
 
 
 SR_COUNT} SKELDAL_FOLDERS_TAG;
@@ -1844,6 +1845,15 @@ void add_text_to_book(const char *filename,int group, int odst);
 void add_text_to_book_direct(const char *text);
 void write_book(int page);
 int count_pages(void);
+//the book can show two documents: diary of the party and the manual of the game
+#define BOOK_DOC_DIARY 0
+#define BOOK_DOC_MANUAL 1
+int book_count_pages(void);
+void book_set_manual_language(const char *lang);
+char book_has_manual(void);
+void book_select_document(int doc);
+int book_current_document(void);
+void *book_manual_file(const char *name,int32_t *size);
 void save_book(void);
 void load_book(void);
 void prekodovat(char *c);

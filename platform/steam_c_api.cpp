@@ -7,7 +7,9 @@
 #include "platform/sdl/BGraph2.h"
 #include "libs/memman.h"
 #include <fstream>
-
+#include <string>
+#include <string.h>
+#include <stdlib.h>
 
 
 std::unique_ptr<SteamService> steam_service;
@@ -50,6 +52,34 @@ int8_t clear_achievement(const char * id)
 char is_steam_available()
 {
     return steam_service?1:0;
+}
+
+/* Steam backend of achievements.h (ACHIEVEMENTS_BACKEND=steam).
+ * The Steam client is owned by initialize_steam_client() /
+ * shutdown_steam_client(), because its callbacks run in the SDL thread;
+ * the achievements_* functions only report its state. */
+
+void achievements_init(void) {}
+void achievements_shutdown(void) {}
+
+char achievements_available(void)
+{
+    return is_steam_available();
+}
+
+const char *achievements_backend_name(void)
+{
+    return "steam";
+}
+
+char *achievements_status(void)
+{
+    std::string str = "Backend: steam\n";
+    str.append("Steam client: ").append(steam_service ? "active" : "not running").append("\n");
+    if (steam_service) {
+        str.append("Is Steam overlay enabled: ").append(steam_service->is_overlay_enabled() ? "yes" : "no").append("\n");
+    }
+    return strdup(str.c_str());
 }
 
 
@@ -269,9 +299,8 @@ size_t get_install_callback_counter() {
 #else
 #include "steam_c_api.h"
 
+// achievements are provided by achievements_galaxy.cpp or achievements_none.cpp
 void initialize_steam_client() {}
-int8_t set_achievement(const char * id) {return -1;}
-int8_t clear_achievement(const char * id) {return -1;}
 char is_steam_available() {return 0;}
 void steam_upload_to_workshop(const char *file, workshop_update_cb callback, void *context) {
     callback(-1,"ERROR: Steam is not compiled", 0,0,context);;                    

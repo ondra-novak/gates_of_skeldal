@@ -60,6 +60,8 @@
 
 #define PARAGRAPH "P"
 #define BREAKLINE "BR"
+#define END_PAGE_TAG "EP"
+#define CLEAR_TAG "CLR"
 #define IMAGE "IMG"
 #define HOR_RULE "HR"
 #define CENTER1 "CENTER"
@@ -101,6 +103,18 @@ static int linepos=0,last_skip=1;
 static int picture_len=0;
 static char winconv=0;
 static int relpos=0;
+
+//in-game manual - second document shown in the book (see end of this file)
+static TSTR_LIST manual_text=NULL;
+static int book_doc=BOOK_DOC_DIARY;
+static int picture_group=SR_DIALOGS;   //where pictures of the formatted/shown document are stored
+static char manual_build=0;            //the manual is being formatted
+
+//text of the document, which is currently shown in the book
+static TSTR_LIST view_text(void)
+  {
+  return book_doc==BOOK_DOC_MANUAL?manual_text:all_text;
+  }
 
 static int insert_num(char *text,int pos,int num)
   {
@@ -331,9 +345,46 @@ static int get_data_handle(char *filename,ABLOCK_DECODEPROC  dec)
   if (i==-1)
      {
      i=end_ptr++;
-     def_handle(i,filename,dec,SR_DIALOGS);
+     def_handle(i,filename,dec,picture_group);
      }
   return i;
+  }
+
+///ends wrapping of the text around a picture - text continues below the picture
+static void flush_picture(void)
+  {
+  if (total_width!=XMAX)
+     {
+     if (picture_len>0)
+        {
+        int ys=picture_len;
+        int s_last_skip=last_skip;
+        int p=0;
+
+        next_line(ys);
+        last_skip=s_last_skip;
+        write_buff[p++]=27;
+        write_buff[p++]=END_LINE;
+        p=insert_num(write_buff,p,ys);
+        write_buff[p++]=0;
+        str_add(&all_text,write_buff);
+        }
+     picture_len=0;
+     total_width=XMAX;
+     left_skip=0;
+     }
+  }
+
+///continues on a new page (nothing happens on an empty page)
+static void new_page(void)
+  {
+  if (linepos>0)
+     {
+     int s_last_skip=last_skip;
+     next_line(-1);
+     last_skip=s_last_skip;
+     }
+  picture_len=0;
   }
 
 static void insert_picture(char *filename,int align,int line,int lsize)
@@ -342,7 +393,14 @@ static void insert_picture(char *filename,int align,int line,int lsize)
   const short *psiz;
   char *c=write_buff;
 
+  if (manual_build)
+     {
+     //a missing picture of the manual is skipped
+     if (!test_file_exist(SR_MANUAL,filename)) return;
+     flush_picture();
+     }
   psiz=ablock(get_data_handle(filename,pcx_8bit_decomp));
+  if (manual_build && linepos+psiz[1]>YMAX) new_page(); //the whole picture must be on one page
   switch (align)
      {
      case ANUM_CENTER:
@@ -395,6 +453,19 @@ static char read_tag(TMPFILE_RD *txt)
   if (!istrcmp(var,BREAKLINE))
      {
      break_line();
+     return 1;
+     }
+  if (!istrcmp(var,END_PAGE_TAG))
+     {
+     if (buff_end>0) break_line();
+     flush_picture();
+     new_page();
+     return 1;
+     }
+  if (!istrcmp(var,CLEAR_TAG))
+     {
+     if (buff_end>0) break_line();
+     flush_picture();
      return 1;
      }
   if (!istrcmp(var,IMAGE))
@@ -697,15 +768,18 @@ void write_book(int page)
   char *c;
   char space[]=" ";
 
+  TSTR_LIST txt=view_text();   //draw the selected document
+
   pg=page;
-  if (all_text==NULL) return;
+  picture_group=book_doc==BOOK_DOC_MANUAL?SR_MANUAL:SR_DIALOGS;
+  if (txt==NULL) return;
   set_font(H_FKNIHA,NOSHADOW(0));
   relpos=XLEFT;
-  zz=str_count(all_text);
+  zz=str_count(txt);
   if (--page)
   for(i=0;i<zz && page;i++)
      {
-     c=all_text[i];
+     c=txt[i];
      if (c!=NULL && c[0]==27 && c[1]==END_PAGE) page--;
      }
   if (page) return;
@@ -715,7 +789,7 @@ void write_book(int page)
   do
      {
      if (i>=zz) break;
-     c=all_text[i];
+     c=txt[i];
      if (c==NULL) break;
      if (c[0]==27 && c[1]==END_PAGE) break;
      while (*c)
@@ -770,19 +844,31 @@ void write_book(int page)
      }
   }
 
-int count_pages()
+static int count_pages_of(TSTR_LIST txt)
   {
   int i,cn,z;
   char *c;
 
-  if (all_text==NULL) return 0;
-  z=str_count(all_text);
+  if (txt==NULL) return 0;
+  z=str_count(txt);
   for(i=0,cn=0;i<z;i++)
      {
-     c=all_text[i];
+     c=txt[i];
      if (c!=NULL && c[0]==27 && c[1]==END_PAGE) cn++;
      }
   return cn;
+  }
+
+//count of pages of the diary (always the diary - used to place new records)
+int count_pages()
+  {
+  return count_pages_of(all_text);
+  }
+
+//count of pages of the document currently shown in the book
+int book_count_pages(void)
+  {
+  return count_pages_of(view_text());
   }
 
 void save_book()
@@ -829,3 +915,273 @@ void load_book()
   }
 
 
+
+//--------------------------------------------------------------------------
+// In-game manual
+//
+// The manual is the second document of the book (the first one is the diary,
+// where the party writes down its adventure). It is not a part of a savegame.
+// The text is MANUAL.TXT stored in the DDL of the language (CS.DDL, EN.DDL).
+// A loose file, when it exists, has priority (useful while writing the manual)
+//
+//     <data>/manual/manual_<lang>.txt        (lang = cs, en, ...)
+//
+// Pictures of the manual and tabs of the book are searched the same way:
+// DDL first, then the folder <data>/manual.
+//
+// It is stored in UTF-8, so it can be edited in any text editor. Format:
+//
+//   one line of the file = one line in the book (it is wrapped automatically,
+//                          so write the whole paragraph as one long line)
+//   empty line           = empty line between paragraphs
+//   # text               = heading (centered)
+//   ===                  = continue on a new page
+//   ; text               = comment, it is ignored
+//   <IMG SRC=...>, <CENTER>, ... = tags of the book (see top of this file)
+//--------------------------------------------------------------------------
+
+static char manual_lang[8]="cs";
+static char manual_load_attempted=0;
+
+typedef struct manual_xlat_tag
+  {
+  unsigned short uni;     //unicode
+  unsigned char win;      //windows-1250
+  } MANUAL_XLAT;
+
+static const MANUAL_XLAT manual_xlat[]=
+  {
+  {0x00C1,0xC1},{0x010C,0xC8},{0x010E,0xCF},{0x00C9,0xC9},{0x011A,0xCC},
+  {0x00CD,0xCD},{0x0147,0xD2},{0x00D3,0xD3},{0x0158,0xD8},{0x0160,0x8A},
+  {0x0164,0x8D},{0x00DA,0xDA},{0x016E,0xD9},{0x00DD,0xDD},{0x017D,0x8E},
+  {0x00E1,0xE1},{0x010D,0xE8},{0x010F,0xEF},{0x00E9,0xE9},{0x011B,0xEC},
+  {0x00ED,0xED},{0x0148,0xF2},{0x00F3,0xF3},{0x0159,0xF8},{0x0161,0x9A},
+  {0x0165,0x9D},{0x00FA,0xFA},{0x016F,0xF9},{0x00FD,0xFD},{0x017E,0x9E},
+  {0x013D,0xBC},{0x013E,0xBE},{0x0139,0xC5},{0x013A,0xE5},{0x0154,0xC0},
+  {0x0155,0xE0},
+  };
+
+///loads a file of the manual from DDL or from the folder of the manual
+/** @return content of the file (release it by free), NULL when the file doesn't exist */
+void *book_manual_file(const char *name,int32_t *size)
+  {
+  char uname[32];
+
+  strcopy_n(uname,name,sizeof(uname));
+  strupper(uname);
+  *size=0;
+  if (!test_file_exist(SR_MANUAL,uname)) return NULL;
+  return afile_copy(uname,SR_MANUAL,size);
+  }
+
+///stores one unicode character in the encoding of the game
+static char *manual_put_char(char *o,unsigned int u)
+  {
+  const char *r=NULL;
+  size_t i;
+  char f='?';
+
+  if (u<128)
+     {
+     if (u=='[' || u=='&') *o++='&';      //these have a special meaning for read_text
+     *o++=(char)u;
+     return o;
+     }
+  switch (u)
+     {
+     case 0x201E:case 0x201C:case 0x201D:case 0x00AB:case 0x00BB:r="\"";break;
+     case 0x201A:case 0x2018:case 0x2019:r="'";break;
+     case 0x2013:case 0x2014:case 0x2212:r="-";break;
+     case 0x2026:r="...";break;
+     case 0x00A0:r=" ";break;
+     case 0x00D7:r="x";break;
+     }
+  if (r!=NULL)
+     {
+     while (*r) *o++=*r++;
+     return o;
+     }
+  for (i=0;i<sizeof(manual_xlat)/sizeof(manual_xlat[0]);i++)
+     if (manual_xlat[i].uni==u)
+        {
+        f=(char)windows2kamenik_chr(manual_xlat[i].win);
+        break;
+        }
+  *o++=f;
+  return o;
+  }
+
+///converts source of the manual (see above) to the language of the book
+static char *manual_convert(const char *src,size_t len)
+  {
+  const unsigned char *s=(const unsigned char *)src;
+  const unsigned char *end=s+len;
+  size_t lines=1,i;
+  char *out,*o;
+  char first=1;           //nothing has been written on the page yet
+  char empty_line=0;      //empty line has been read
+
+  for (i=0;i<len;i++) if (src[i]=='\n') lines++;
+  out=o=(char *)malloc(len*3+lines*48+64);
+  if (len>=3 && s[0]==0xEF && s[1]==0xBB && s[2]==0xBF) s+=3;  //BOM
+  while (s<end)
+     {
+     const unsigned char *ln=s;
+     const unsigned char *lend;
+     char heading=0;
+     char picture=0;
+
+     while (s<end && *s!='\n') s++;
+     lend=s;
+     if (s<end) s++;
+     while (lend>ln && (lend[-1]=='\r' || lend[-1]==' ' || lend[-1]=='\t')) lend--;
+     while (ln<lend && (*ln==' ' || *ln=='\t')) ln++;
+     if (ln==lend) {empty_line=1;continue;}
+     if (*ln==';') continue;
+     if (lend-ln>=3 && ln[0]=='=' && ln[1]=='=' && ln[2]=='=')
+        {
+        strcpy(o,"<EP>");o+=4;
+        first=1;empty_line=0;
+        continue;
+        }
+     if (*ln=='#')
+        {
+        heading=1;
+        while (ln<lend && (*ln=='#' || *ln==' ')) ln++;
+        }
+     //line with a picture only: text of the next line starts beside/below the picture
+     if (lend-ln>5 && ln[0]=='<' && toupper(ln[1])=='I' && toupper(ln[2])=='M' && toupper(ln[3])=='G' && lend[-1]=='>')
+        picture=1;
+     if (!first)
+        {
+        if (empty_line || heading) {strcpy(o,"<P>");o+=3;}
+        else {strcpy(o,"<BR>");o+=4;}
+        }
+     first=0;empty_line=0;
+     if (heading) {strcpy(o,"<CLR><CENTER>");o+=13;}
+     while (ln<lend)
+        {
+        unsigned int u=*ln++;
+        if (u>=0x80)
+           {
+           if ((u & 0xE0)==0xC0 && ln<lend)
+              {
+              u=((u & 0x1F)<<6) | (ln[0] & 0x3F);
+              ln+=1;
+              }
+           else if ((u & 0xF0)==0xE0 && ln+1<lend)
+              {
+              u=((u & 0x0F)<<12) | ((ln[0] & 0x3F)<<6) | (ln[1] & 0x3F);
+              ln+=2;
+              }
+           else
+              {
+              while (ln<lend && (*ln & 0xC0)==0x80) ln++;
+              u='?';
+              }
+           }
+        o=manual_put_char(o,u);
+        }
+     if (picture) first=1;
+     if (heading)
+        {
+        //the line must be closed while centering is still active
+        strcpy(o,"<BR></CENTER>");o+=13;
+        empty_line=1;
+        first=1;
+        strcpy(o,"<BR>");o+=4;    //empty line below the heading
+        }
+     }
+  *o=0;
+  return out;
+  }
+
+static void manual_load(void)
+  {
+  char name[32];
+  int32_t sz=0;
+  char *src;
+  char *conv;
+  TMPFILE_RD *fl;
+
+  if (manual_load_attempted) return;
+  manual_load_attempted=1;
+  //a loose file has priority, so the text can be edited without packing it to DDL
+  snprintf(name,sizeof(name),"manual_%s.txt",manual_lang);
+  src=(char *)book_manual_file(name,&sz);
+  if (src==NULL) src=(char *)book_manual_file("MANUAL.TXT",&sz);
+  if (src==NULL) src=(char *)book_manual_file("manual_en.txt",&sz);
+  if (src==NULL) return;
+  if (sz<=0) {free(src);return;}
+  conv=manual_convert(src,(size_t)sz);
+  free(src);
+
+  //the formatter always writes to the diary - redirect it for a while
+     {
+     TSTR_LIST s_all_text=all_text;
+     int s_linepos=linepos,s_last_skip=last_skip,s_picture_len=picture_len;
+     int s_total_width=total_width,s_left_skip=left_skip;
+     int s_center=center,s_distend=distend;
+     char s_winconv=winconv;
+     const char *s_reference=cur_reference;
+
+     all_text=create_list(256);
+     linepos=0;last_skip=1;picture_len=0;
+     total_width=XMAX;left_skip=0;
+     center=0;distend=0;
+     winconv=0;
+     cur_reference=NULL;
+     picture_group=SR_MANUAL;
+     manual_build=1;
+
+     set_font(H_FKNIHA,NOSHADOW(0));
+     fl=temp_storage_from_string(conv);
+     read_text(fl);
+     next_line(-1);
+     temp_storage_close_rd(fl);
+     manual_text=all_text;
+     manual_build=0;
+     picture_group=SR_DIALOGS;
+
+     all_text=s_all_text;
+     linepos=s_linepos;last_skip=s_last_skip;picture_len=s_picture_len;
+     total_width=s_total_width;left_skip=s_left_skip;
+     center=s_center;distend=s_distend;
+     winconv=s_winconv;
+     cur_reference=s_reference;
+     }
+  free(conv);
+  }
+
+///sets language of the manual ("CS", "EN", ...) - must be called before the book is opened
+void book_set_manual_language(const char *lang)
+  {
+  size_t i;
+
+  if (lang==NULL || !*lang) lang="cs";
+  for (i=0;i+1<sizeof(manual_lang) && lang[i];i++) manual_lang[i]=(char)tolower((unsigned char)lang[i]);
+  manual_lang[i]=0;
+  if (manual_text!=NULL) release_list(manual_text);
+  manual_text=NULL;
+  manual_load_attempted=0;
+  book_doc=BOOK_DOC_DIARY;
+  }
+
+///returns nonzero, when the manual is available
+char book_has_manual(void)
+  {
+  manual_load();
+  return manual_text!=NULL;
+  }
+
+///selects document shown in the book (BOOK_DOC_DIARY or BOOK_DOC_MANUAL)
+void book_select_document(int doc)
+  {
+  if (doc==BOOK_DOC_MANUAL && book_has_manual()) book_doc=BOOK_DOC_MANUAL;
+  else book_doc=BOOK_DOC_DIARY;
+  }
+
+int book_current_document(void)
+  {
+  return book_doc;
+  }
