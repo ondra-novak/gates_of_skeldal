@@ -113,7 +113,7 @@ std::string toKEYBCS2(const char *text) {
     out.resize(wstr.size());
     std::transform(wstr.begin(), wstr.end(), out.begin(), [](wchar_t c){
         if (c <= 0x80) return static_cast<char>(c);
-        auto iter = std::find_if(std::begin(cztable), std::end(cztable), [c](const auto &x){return x.first == c;});
+        auto iter = std::find_if(std::begin(cztable), std::end(cztable), [c](const auto &x){return x.first == static_cast<int>(c);});
         if (iter == std::end(cztable)) return '_';
         return static_cast<char>(iter->second);
     });
